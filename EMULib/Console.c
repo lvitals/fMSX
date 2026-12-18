@@ -483,6 +483,19 @@ static const char *nth(const char *S,int N)
   return(S);  
 }
 
+/** JoinPath() ***********************************************/
+/** Put Dir, a separator unless Dir ends in one, and Name   **/
+/** into Dst of Size bytes. Returns 0 if they do not fit.   **/
+/*************************************************************/
+static int JoinPath(char *Dst,size_t Size,const char *Dir,const char *Name)
+{
+  size_t Len = strlen(Dir);
+  const char *Sep = Len && Dir[Len-1]!='/' && Dir[Len-1]!='\\'? "/":"";
+  int N = snprintf(Dst,Size,"%s%s%s",Dir,Sep,Name);
+
+  return(N>=0 && (size_t)N<Size);
+}
+
 /** CONIsSelectable() ****************************************/
 /** Check if a menu item is selectable (not empty or spaces)**/
 /*************************************************************/
@@ -1293,9 +1306,8 @@ const char *CONFile(pixel FGColor,pixel BGColor,const char *Ext,int SaveMode)
         {
           I=strlen(DP->d_name)+1;
           /* Construct full path for stat() */
-          char FullPath[2048];
-          snprintf(FullPath,sizeof(FullPath),"%s/%s",LastDir,DP->d_name);
-          if(!stat(FullPath,&ST)&&S_ISDIR(ST.st_mode))
+          char FullPath[sizeof(LastDir)];
+          if(JoinPath(FullPath,sizeof(FullPath),LastDir,DP->d_name)&&!stat(FullPath,&ST)&&S_ISDIR(ST.st_mode))
           {
             if((T=malloc(I+1)))
             {
@@ -1380,52 +1392,36 @@ const char *CONFile(pixel FGColor,pixel BGColor,const char *Ext,int SaveMode)
                 strncat(Result,Ext,sizeof(Result)-strlen(Result)-1);
 
               /* If filename entered, prepend current directory and return */
-              char NewPath[2048];
-              int Len = strlen(LastDir);
-              strncpy(NewPath,LastDir,sizeof(NewPath)-1);
-              NewPath[sizeof(NewPath)-1] = '\0';
-              if(Len && (LastDir[Len-1]!='/' && LastDir[Len-1]!='\\'))
-                strncat(NewPath,"/",sizeof(NewPath)-strlen(NewPath)-1);
-              strncat(NewPath,Result,sizeof(NewPath)-strlen(NewPath)-1);
-              strcpy(Result,NewPath);
-              if(Buf) free(Buf);
-              if(Entries) free(Entries);
-              return(Result);
+              char NewPath[sizeof(Result)];
+              if(JoinPath(NewPath,sizeof(NewPath),LastDir,Result))
+              {
+                strcpy(Result,NewPath);
+                if(Buf) free(Buf);
+                if(Entries) free(Entries);
+                return(Result);
+              }
             }
           }
           else
           {
-            /* Go down: append to LastDir */
-            char NewDir[2048];
-            int Len = strlen(LastDir);
-            strncpy(NewDir,LastDir,sizeof(NewDir)-1);
-            NewDir[sizeof(NewDir)-1] = '\0';
-            if(Len && (LastDir[Len-1]!='/' && LastDir[Len-1]!='\\'))
-              strncat(NewDir,"/",sizeof(NewDir)-strlen(NewDir)-1);
-            strncat(NewDir,P+1,sizeof(NewDir)-strlen(NewDir)-1);
-
-            /* Check that the folder is accessible */
-            if((D=opendir(NewDir)))
+            /* Go down: append to LastDir, if it fits and is accessible */
+            char NewDir[sizeof(LastDir)];
+            if(JoinPath(NewDir,sizeof(NewDir),LastDir,P+1) && (D=opendir(NewDir)))
             {
               closedir(D);
-              strncpy(LastDir,NewDir,sizeof(LastDir)-1);
-              LastDir[sizeof(LastDir)-1]='\0';
+              strcpy(LastDir,NewDir);
             }
           }
           break;
         case CON_FILE:
           /* File selected, return full path in Result[] */
+          if(JoinPath(Result,sizeof(Result),LastDir,P+1))
           {
-            int Len = strlen(LastDir);
-            strncpy(Result,LastDir,sizeof(Result)-1);
-            Result[sizeof(Result)-1] = '\0';
-            if(Len && (LastDir[Len-1]!='/' && LastDir[Len-1]!='\\'))
-              strncat(Result,"/",sizeof(Result)-strlen(Result)-1);
-            strncat(Result,P+1,sizeof(Result)-strlen(Result)-1);
+            if(Buf) free(Buf);
+            if(Entries) free(Entries);
+            return(Result);
           }
-          if(Buf) free(Buf);
-          if(Entries) free(Entries);
-          return(Result);
+          break;
         default:
           /* Filename entered into Result[] */
           if(Buf) free(Buf);
